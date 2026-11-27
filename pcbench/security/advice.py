@@ -235,13 +235,96 @@ ADVICE: dict[str, dict[str, dict[str, Any]]] = {
         "en": {"title": "Several administrator accounts", "why": "Each administrator account is another way in. Remove the ones nobody uses.", "fix": []},
         "es": {"title": "Varias cuentas de administrador", "why": "Cada cuenta de administrador es otra puerta de entrada. Quita las que nadie usa.", "fix": []},
     },
+    "check_failed": {
+        "en": {"title": "Could not check: {area}",
+               "why": "PCBench could not read this setting, so it cannot tell you it is fine. Treat it as unknown, not as safe.",
+               "fix": ["Run the check again as administrator.",
+                       "If it keeps failing, check this setting by hand in your system's security settings."]},
+        "es": {"title": "No se pudo revisar: {area}",
+               "why": "PCBench no pudo leer esta configuración, así que no puede decirte que está bien. Tómala como desconocida, no como segura.",
+               "fix": ["Vuelve a revisar como administrador.",
+                       "Si sigue fallando, revisa esta opción a mano en la configuración de seguridad de tu sistema."]},
+    },
+    "mac_firewall_off": {
+        "en": {"title": "Firewall is off",
+               "why": "Other devices on the same Wi-Fi could reach services on your Mac.",
+               "fix": ["Open System Settings > Network > Firewall.", "Turn the firewall on."]},
+        "es": {"title": "El firewall está apagado",
+               "why": "Otros equipos en el mismo Wi-Fi podrían conectarse a servicios de tu Mac.",
+               "fix": ["Abre Ajustes del Sistema > Red > Firewall.", "Activa el firewall."]},
+    },
+    "mac_filevault_ok": {
+        "en": {"title": "Disk is encrypted (FileVault)", "why": "If the Mac is lost or stolen, nobody can read your files without your password.", "fix": []},
+        "es": {"title": "El disco está cifrado (FileVault)", "why": "Si pierdes o te roban el Mac, nadie puede leer tus archivos sin tu contraseña.", "fix": []},
+    },
+    "mac_filevault_off": {
+        "en": {"title": "Disk is not encrypted (FileVault is off)",
+               "why": "If the Mac is lost or stolen, anyone can read your files by removing the disk or booting another system.",
+               "fix": ["Open System Settings > Privacy & Security > FileVault.", "Select Turn On and keep the recovery key somewhere safe."]},
+        "es": {"title": "El disco no está cifrado (FileVault apagado)",
+               "why": "Si pierdes o te roban el Mac, cualquiera podría leer tus archivos.",
+               "fix": ["Abre Ajustes del Sistema > Privacidad y seguridad > FileVault.", "Elige Activar y guarda la clave de recuperación en un lugar seguro."]},
+    },
+    "mac_gatekeeper_ok": {
+        "en": {"title": "Gatekeeper is on", "why": "Apps from unknown developers are checked before they open.", "fix": []},
+        "es": {"title": "Gatekeeper está activo", "why": "Las apps de desarrolladores desconocidos se revisan antes de abrirse.", "fix": []},
+    },
+    "mac_gatekeeper_off": {
+        "en": {"title": "Gatekeeper is turned off",
+               "why": "Any downloaded app can run without Apple checking it first. This is how most Mac malware gets in.",
+               "fix": ["Open Terminal and run: sudo spctl --global-enable",
+                       "Then in System Settings > Privacy & Security, allow apps from the App Store and identified developers."]},
+        "es": {"title": "Gatekeeper está desactivado",
+               "why": "Cualquier app descargada puede abrirse sin que Apple la revise. Así entra la mayoría del malware en Mac.",
+               "fix": ["Abre Terminal y ejecuta: sudo spctl --global-enable",
+                       "Luego en Ajustes del Sistema > Privacidad y seguridad, permite apps de la App Store y desarrolladores identificados."]},
+    },
+    "mac_sip_ok": {
+        "en": {"title": "System Integrity Protection is on", "why": "Core system files are protected even from administrator accounts.", "fix": []},
+        "es": {"title": "La Protección de Integridad del Sistema está activa", "why": "Los archivos del sistema están protegidos incluso frente a cuentas de administrador.", "fix": []},
+    },
+    "mac_sip_off": {
+        "en": {"title": "System Integrity Protection is off",
+               "why": "Malware with administrator rights could modify macOS itself.",
+               "fix": ["Restart into Recovery (hold the power button on Apple silicon, Cmd+R on Intel).",
+                       "Open Utilities > Terminal and run: csrutil enable", "Restart."]},
+        "es": {"title": "La Protección de Integridad del Sistema está apagada",
+               "why": "Un malware con permisos de administrador podría modificar el propio macOS.",
+               "fix": ["Reinicia en modo Recuperación (mantén el botón de encendido en Apple silicon, Cmd+R en Intel).",
+                       "Abre Utilidades > Terminal y ejecuta: csrutil enable", "Reinicia."]},
+    },
+    "mac_autoupdate_ok": {
+        "en": {"title": "Automatic security updates are on", "why": "Security fixes install without you having to remember.", "fix": []},
+        "es": {"title": "Las actualizaciones de seguridad automáticas están activas", "why": "Los arreglos de seguridad se instalan sin que tengas que acordarte.", "fix": []},
+    },
+    "mac_autoupdate_off": {
+        "en": {"title": "Automatic security updates are off",
+               "why": "Most attacks use holes that already have a fix. Without automatic updates the fix may never arrive.",
+               "fix": ["Open System Settings > General > Software Update.",
+                       "Select the (i) next to Automatic updates and turn on 'Install Security Responses and system files'."]},
+        "es": {"title": "Las actualizaciones de seguridad automáticas están apagadas",
+               "why": "La mayoría de los ataques usan fallas que ya tienen arreglo. Sin actualizaciones automáticas, el arreglo puede no llegar nunca.",
+               "fix": ["Abre Ajustes del Sistema > General > Actualización de software.",
+                       "Toca la (i) de Actualizaciones automáticas y activa 'Instalar respuestas de seguridad y archivos del sistema'."]},
+    },
+}
+
+AREA_NAMES_ES = {
+    "Antivirus": "antivirus", "Firewall": "firewall", "Updates": "actualizaciones", "Accounts": "cuentas",
+    "Remote access": "acceso remoto", "Boot": "arranque y cifrado", "Ports": "puertos", "Disk": "cifrado del disco",
+    "Downloads": "descargas", "System": "sistema",
 }
 
 
 def advice_for(finding: dict[str, Any], language: str = "en") -> dict[str, Any]:
     """Title, explanation and fix steps for a finding, falling back to its raw message."""
-    entry = ADVICE.get(str(finding.get("id", "")), {})
+    fid = str(finding.get("id", ""))
+    entry = ADVICE.get(fid, {})
     text = entry.get(language) or entry.get("en")
+    if text and fid == "check_failed":
+        area = str(finding.get("area", ""))
+        area = AREA_NAMES_ES.get(area, area.lower()) if language == "es" else area.lower()
+        return {**text, "title": text["title"].format(area=area)}
     if text:
         return text
     return {"title": f"{finding.get('area', '')}: {finding.get('message', '')}", "why": "", "fix": []}

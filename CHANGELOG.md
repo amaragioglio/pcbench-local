@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixes
+
+- Security audit no longer crashes when only one antivirus is installed: Windows PowerShell 5.1 returned a bare object instead of a one-item list (#2). The posture script now always emits arrays, Python normalizes every shape, and each area (antivirus, firewall, updates...) runs on its own so one bad field shows "could not check" instead of stopping the whole audit.
+- A failed or empty security audit now shows "We could not check your security" instead of "Your PC is well protected" (#1). Checks that cannot run are counted as "to review", never as fine.
+- Disk score recalibrated on real hardware (HDD, SATA SSD, NVMe) with logarithmic scales; an everyday NVMe is no longer "very slow" (#3). PCBench now detects whether the system disk is an SSD or HDD (Windows `Get-PhysicalDisk`, macOS `diskutil`, Linux `/sys/block`) and only suggests an SSD when the disk is a hard drive.
+
+### Cross-platform
+
+- New read-only macOS security audit: firewall, FileVault, Gatekeeper, System Integrity Protection, automatic security updates and exposed ports, with fix steps in Spanish and English. macOS previously ran the Windows checks by mistake.
+- CI runs the test suite and a real security audit on Windows, macOS and Linux.
+
 ### 0.4.0 — desktop window for everyone
 
 - Add desktop window (`PCBench.exe`, `main.py app`): one button, plain-language results in Spanish and English, security first, three-light inspection sheet, fix steps per finding, "fixed since last check", sanitized report by default.

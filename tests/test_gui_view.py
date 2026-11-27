@@ -36,11 +36,19 @@ def test_critical_finding_drives_verdict_and_sorts_first() -> None:
 
 
 def test_notes_are_unlit_and_not_counted() -> None:
-    view = build_view(_report([{"id": "reboot_pending", "severity": "info", "area": "Updates", "message": ""}]), None, "es")
-    line = _lines(view)[0]
-    assert line["light"] == "note"
+    view = build_view(_report([
+        {"id": "reboot_pending", "severity": "info", "area": "Updates", "message": ""},
+        {"id": "firewall_ok", "severity": "ok", "area": "Firewall", "message": ""},
+    ]), None, "es")
+    note = next(line for line in _lines(view) if line["id"] == "reboot_pending")
+    assert note["light"] == "note"
     assert view["verdict"]["level"] == "ok"
-    assert view["tally"] == {"red": 0, "amber": 0, "green": 0}
+    assert view["tally"] == {"red": 0, "amber": 0, "green": 1}
+
+
+def test_only_notes_is_not_reported_as_protected() -> None:
+    view = build_view(_report([{"id": "reboot_pending", "severity": "info", "area": "Updates", "message": ""}]), None, "es")
+    assert view["verdict"]["level"] == "unknown"
 
 
 def test_fixed_since_last_scan_stays_on_the_sheet() -> None:
@@ -97,7 +105,8 @@ def test_window_bridge_runs_a_scan_without_a_console(monkeypatch, tmp_path) -> N
 
     from pcbench.gui import app as gui_app
 
-    fake = {"results": {"security_audit": {"findings": []}, "system_info": {}}, "dashboard": {"rows": []},
+    fake = {"results": {"security_audit": {"findings": [{"id": "av_ok", "severity": "ok", "area": "Antivirus", "message": ""}]},
+                        "system_info": {}}, "dashboard": {"rows": []},
             "finished_at": "2026-10-23T21:23:00-05:00"}
 
     def fake_scan(progress):
