@@ -230,3 +230,16 @@ def test_every_finding_id_has_spanish_and_english_advice() -> None:
     ids = set(re.findall(r'_f(?:inding)?\("([a-z_0-9]+)"', sources)) - {"partial_scan"}
     missing = {fid for fid in ids if not {"es", "en"} <= set(ADVICE.get(fid, {}))}
     assert not missing, missing
+
+
+def test_cpu_frequency_error_on_apple_silicon_is_not_fatal(monkeypatch) -> None:
+    import psutil
+
+    from pcbench.benchmarks import cpu, system_info
+
+    def boom():
+        raise RuntimeError("'pmgr' entry was not found in AppleARMIODevice service")
+
+    monkeypatch.setattr(psutil, "cpu_freq", boom)
+    assert cpu._safe_frequency() is None
+    assert system_info._safe_cpu_frequency() is None

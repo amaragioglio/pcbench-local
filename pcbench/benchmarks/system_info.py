@@ -59,7 +59,12 @@ def collect_basic_system_info() -> dict[str, Any]:
 
 
 def _safe_cpu_frequency() -> float | None:
-    frequency = psutil.cpu_freq()
+    # psutil raises on Apple silicon Macs where the frequency is not exposed
+    # ("'pmgr' entry was not found"); the frequency is a detail, never a reason to fail.
+    try:
+        frequency = psutil.cpu_freq()
+    except (RuntimeError, OSError, NotImplementedError):
+        return None
     if frequency is None:
         return None
     return round(frequency.current, 2)
