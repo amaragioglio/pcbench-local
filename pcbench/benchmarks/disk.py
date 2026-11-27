@@ -10,6 +10,7 @@ from typing import Any
 
 import psutil
 
+from pcbench.benchmarks.disk_media import detect_system_disk_media
 from pcbench.benchmarks.stats import summarize
 
 
@@ -50,6 +51,7 @@ def run_disk_benchmark(test_mib: int = DEFAULT_TEST_MIB) -> dict[str, Any]:
             "free_before_gib": _gib(disk_before.free),
             "free_after_gib": _gib(disk_after.free),
         },
+        "media": detect_system_disk_media(),
         "write": write_result,
         "read": read_result,
         "latency": latency_result,

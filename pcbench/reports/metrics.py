@@ -88,8 +88,37 @@ def _disk_score(data: dict | None) -> MetricRow | None:
     latency = _num(data, "latency", "average_ms")
     # A read served from the OS cache measures RAM, not the disk: leave it out.
     trusted_read = read if (data.get("read") or {}).get("cache_bypassed", False) else None
-    score = _average(_cap(trusted_read, 3500), _cap(write, 2000), _inverse_cap(latency, 5))
+    # Log scales anchored on real hardware (issue #3): HDD ~150 MiB/s read,
+    # SATA SSD ~500, everyday NVMe 1500+. A normal NVMe should land in "good",
+    # an HDD in "slow". Read weighs most: it is what makes apps open fast.
+    parts = [
+        (_log_scale(trusted_read, 50, 2000), 0.5),
+        (_log_scale(write, 30, 1500), 0.3),
+        (_inverse_log_scale(latency, 0.5, 30), 0.2),
+    ]
+    present = [(value, weight) for value, weight in parts if value is not None]
+    score = sum(v * w for v, w in present) / sum(w for _, w in present) if present else 0.0
     return _row("DISK", score, f"{write} MiB/s write | {read} MiB/s read | {latency} ms")
+
+
+def _log_scale(value: float | None, low: float, high: float) -> float | None:
+    """0 at `low` or below, 100 at `high` or above, logarithmic in between."""
+    import math
+
+    if value is None or value <= 0:
+        return None if value is None else 0.0
+    return max(0.0, min(100.0, 100 * math.log(value / low) / math.log(high / low)))
+
+
+def _inverse_log_scale(value: float | None, best: float, worst: float) -> float | None:
+    """100 at `best` or below, 0 at `worst` or above (for latencies)."""
+    import math
+
+    if value is None:
+        return None
+    if value <= best:
+        return 100.0
+    return max(0.0, min(100.0, 100 * math.log(worst / value) / math.log(worst / best)))
 
 
 def _network_score(data: dict | None) -> MetricRow | None:

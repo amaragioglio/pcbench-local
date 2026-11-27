@@ -12,12 +12,15 @@ function Reg([string]$Path, [string]$Name) {
 $out = [ordered]@{}
 
 # --- Antivirus / firewall registered with Windows Security Center ---
+# The leading comma keeps the result an array even with a single product:
+# Windows PowerShell 5.1 otherwise unwraps one-item arrays into a bare object
+# (issue #2). Python normalizes it too, as a second line of defense.
 $out.antivirus_products = Try-Get {
-  @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct |
+  ,@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct |
     ForEach-Object { [ordered]@{ name = $_.displayName; state = [int]$_.productState } })
 }
 $out.firewall_products = Try-Get {
-  @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct |
+  ,@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct |
     ForEach-Object { [ordered]@{ name = $_.displayName; state = [int]$_.productState } })
 }
 

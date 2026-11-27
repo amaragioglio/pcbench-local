@@ -1,7 +1,7 @@
 # PCBench Local
 
 **Is my PC safe? Is it performing well? One button, plain answers, step-by-step fixes.**
-A free, read-only check-up for Windows PCs, in Spanish and English. It reviews your security settings
+A free, read-only check-up for Windows, macOS and Linux computers, in Spanish and English. It reviews your security settings
 first and your hardware second, and tells you exactly what to do about each problem.
 
 No account, no telemetry, no uploads. Everything runs and stays on your computer.
@@ -28,10 +28,15 @@ No account, no telemetry, no uploads. Everything runs and stays on your computer
 | Updates | Days since the last Windows update, pending restart |
 | Accounts | User Account Control, Guest account, automatic sign-in and stored password (presence only, never the password) |
 | Remote access | Remote Desktop and Network Level Authentication, SMBv1, services reachable from the network |
-| Performance | Processor, memory speed and how full it is, disk speed and free space, internet stability, graphics card temperature |
+| macOS | Firewall, FileVault disk encryption, Gatekeeper, System Integrity Protection, automatic security updates, services reachable from the network |
+| Linux | Firewall (ufw/firewalld/nftables), sudo users, services reachable from the network, container/WSL detection |
+| Performance | Processor, memory speed and how full it is, disk speed, type (SSD/HDD) and free space, internet stability, graphics card temperature |
+
+The Windows rows above are the Windows audit; macOS and Linux get their own checks. If a check cannot
+run, PCBench says "could not check" and never counts it as safe.
 
 Measurements repeat several times and report the median with a confidence level; disk reads bypass the
-Windows file cache so you see the disk's real speed, not RAM.
+operating system's file cache (Windows, macOS and Linux) so you see the disk's real speed, not RAM.
 
 ## Download
 
@@ -56,7 +61,7 @@ cd pcbench-local
 .\pcbench.bat                                 # terminal wizard
 ```
 
-**Linux / macOS** (the window needs pywebview and a system webview; the security audit is Windows-first):
+**Linux / macOS** (the window needs pywebview and a system webview):
 
 ```bash
 python3 -m venv .venv && ./.venv/bin/pip install -r requirements.txt pywebview

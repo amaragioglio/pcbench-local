@@ -11,6 +11,7 @@ import psutil
 
 from pcbench.elevation import is_windows_admin
 from pcbench.security.linux_audit import run_linux_security_audit
+from pcbench.security.macos_audit import run_macos_security_audit
 
 
 # Absolute path: a bare "powershell" could resolve to a planted powershell.exe
@@ -22,8 +23,13 @@ COMMON_EXPOSED_PORTS = {21, 22, 23, 25, 53, 80, 110, 135, 139, 143, 389, 443, 44
 
 
 def run_security_audit() -> dict[str, Any]:
-    if platform.system().lower() == "linux":
+    system = platform.system().lower()
+    if system == "linux":
         return run_linux_security_audit()
+    if system == "darwin":
+        return run_macos_security_audit()
+    if system != "windows":
+        return {"status": "failed", "error": f"Security audit is not available on {platform.system()}."}
 
     privileges = _collect_privileges()
     posture = _collect_posture()
@@ -55,6 +61,20 @@ def run_security_audit() -> dict[str, Any]:
             "Running as administrator unlocks disk-encryption and some service checks.",
         ],
     }
+
+
+def _as_list(value: Any) -> list[dict[str, Any]]:
+    """PowerShell 5.1 turns a one-item array into a bare object and an empty one into null.
+
+    Always hand back a list of dicts so callers can iterate safely.
+    """
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    return []
 
 
 def _collect_posture() -> dict[str, Any]:
@@ -194,14 +214,45 @@ def build_windows_findings(
     """Turn raw read-only checks into findings. Pure function, easy to test.
 
     Severities: critical (fix now), warning (should fix), info (worth knowing), ok.
+    Each area runs on its own: if one breaks on unexpected data, the others still
+    report and the broken one shows up as "could not check" instead of vanishing.
     """
-    f: list[dict[str, str]] = []
+    posture = posture if isinstance(posture, dict) else {}
+    sections = [
+        ("Antivirus", lambda: _antivirus_findings(posture)),
+        ("Firewall", lambda: _firewall_findings(posture, firewall)),
+        ("Updates", lambda: _update_findings(posture)),
+        ("Accounts", lambda: _account_findings(posture, local_admins)),
+        ("Remote access", lambda: _remote_findings(posture)),
+        ("Boot", lambda: _boot_findings(posture)),
+        ("Ports", lambda: _port_findings(listening_ports)),
+    ]
+    f = run_sections(sections)
+    if not privileges.get("is_admin"):
+        f.append(_finding("partial_scan", "info", "Scope",
+                          "Ran without administrator rights; some checks were skipped."))
+    return f
 
-    # Antivirus: any product registered with Windows Security Center counts,
+
+def run_sections(sections: list[tuple[str, Any]]) -> list[dict[str, str]]:
+    """Run each findings builder in isolation (shared by the Windows and macOS audits)."""
+    findings: list[dict[str, str]] = []
+    for area, build in sections:
+        try:
+            findings.extend(build())
+        except Exception as error:  # noqa: BLE001 - one bad field must not hide every other check
+            findings.append(_finding("check_failed", "warning", area,
+                                     f"{area} could not be checked ({type(error).__name__})."))
+    return findings
+
+
+def _antivirus_findings(posture: dict[str, Any]) -> list[dict[str, str]]:
+    # Any product registered with Windows Security Center counts,
     # not only Microsoft Defender (avoids a false alarm with Norton, ESET...).
-    products = posture.get("antivirus_products") or []
+    f: list[dict[str, str]] = []
+    products = _as_list(posture.get("antivirus_products"))
     active = [p for p in products if _av_state(p.get("state"))[0]]
-    defender = posture.get("defender") or {}
+    defender = posture.get("defender") if isinstance(posture.get("defender"), dict) else {}
     if active:
         names = ", ".join(sorted({str(p.get("name")) for p in active}))
         f.append(_finding("av_ok", "ok", "Antivirus", f"Active: {names}."))
@@ -211,6 +262,8 @@ def build_windows_findings(
         f.append(_finding("av_ok", "ok", "Antivirus", "Microsoft Defender is active."))
     elif products or defender:
         f.append(_finding("av_off", "critical", "Antivirus", "No antivirus with real-time protection is active."))
+    else:
+        f.append(_finding("check_failed", "warning", "Antivirus", "Antivirus status could not be read."))
 
     defender_is_active = any("defender" in str(p.get("name", "")).lower() for p in active) or (
         not active and defender.get("realtime_enabled"))
@@ -220,21 +273,27 @@ def build_windows_findings(
             f.append(_finding("av_outdated", "warning", "Antivirus", f"Defender definitions are {int(age)} days old."))
         if defender.get("tamper_protected") is False:
             f.append(_finding("tamper_off", "warning", "Antivirus", "Tamper Protection is off."))
+    return f
 
-    # Firewall: Windows profiles, unless another firewall is registered and on.
-    third_party_fw = [p for p in (posture.get("firewall_products") or []) if _av_state(p.get("state"))[0]]
-    profiles = firewall.get("data") if firewall.get("status") == "passed" else []
-    disabled = [str(p.get("Name")) for p in profiles or [] if not p.get("Enabled")]
+
+def _firewall_findings(posture: dict[str, Any], firewall: dict[str, Any]) -> list[dict[str, str]]:
+    # Windows profiles, unless another firewall is registered and on.
+    third_party_fw = [p for p in _as_list(posture.get("firewall_products")) if _av_state(p.get("state"))[0]]
+    profiles = _as_list(firewall.get("data")) if firewall.get("status") == "passed" else []
+    disabled = [str(p.get("Name")) for p in profiles if not p.get("Enabled")]
     if third_party_fw:
         names = ", ".join(sorted({str(p.get("name")) for p in third_party_fw}))
-        f.append(_finding("firewall_ok", "ok", "Firewall", f"Active: {names}."))
-    elif disabled:
+        return [_finding("firewall_ok", "ok", "Firewall", f"Active: {names}.")]
+    if disabled:
         severity = "critical" if "Public" in disabled else "warning"
-        f.append(_finding("firewall_off", severity, "Firewall", f"Disabled profiles: {', '.join(disabled)}."))
-    elif profiles:
-        f.append(_finding("firewall_ok", "ok", "Firewall", "Windows Firewall is on for all networks."))
+        return [_finding("firewall_off", severity, "Firewall", f"Disabled profiles: {', '.join(disabled)}.")]
+    if profiles:
+        return [_finding("firewall_ok", "ok", "Firewall", "Windows Firewall is on for all networks.")]
+    return [_finding("check_failed", "warning", "Firewall", "Firewall status could not be read.")]
 
-    # Updates
+
+def _update_findings(posture: dict[str, Any]) -> list[dict[str, str]]:
+    f: list[dict[str, str]] = []
     days = posture.get("last_update_days")
     if isinstance(days, (int, float)):
         if days > 120:
@@ -245,8 +304,11 @@ def build_windows_findings(
             f.append(_finding("updates_ok", "ok", "Updates", f"Last update installed {int(days)} days ago."))
     if posture.get("reboot_pending"):
         f.append(_finding("reboot_pending", "info", "Updates", "A restart is pending to finish updates."))
+    return f
 
-    # Accounts
+
+def _account_findings(posture: dict[str, Any], local_admins: dict[str, Any]) -> list[dict[str, str]]:
+    f: list[dict[str, str]] = []
     if posture.get("uac_enabled") == 0:
         f.append(_finding("uac_off", "critical", "Accounts", "User Account Control is disabled."))
     elif posture.get("uac_admin_prompt") == 0:
@@ -259,11 +321,14 @@ def build_windows_findings(
                               "Automatic sign-in with a password stored in the registry."))
         else:
             f.append(_finding("autologon_on", "warning", "Accounts", "Automatic sign-in is enabled."))
-    admins = local_admins.get("data") or []
+    admins = _as_list(local_admins.get("data"))
     if len(admins) > 2:
         f.append(_finding("many_admins", "info", "Accounts", f"{len(admins)} local administrator members."))
+    return f
 
-    # Remote access
+
+def _remote_findings(posture: dict[str, Any]) -> list[dict[str, str]]:
+    f: list[dict[str, str]] = []
     if posture.get("rdp_enabled"):
         if posture.get("rdp_nla"):
             f.append(_finding("rdp_on", "info", "Remote access", "Remote Desktop is enabled with NLA."))
@@ -274,8 +339,11 @@ def build_windows_findings(
         f.append(_finding("smb1_on", "critical", "File sharing", "SMBv1 server is enabled."))
     elif posture.get("smb1_client"):
         f.append(_finding("smb1_on", "warning", "File sharing", "SMBv1 client is enabled."))
+    return f
 
-    # Boot, disk and downloads
+
+def _boot_findings(posture: dict[str, Any]) -> list[dict[str, str]]:
+    f: list[dict[str, str]] = []
     if posture.get("secure_boot") == 0:
         f.append(_finding("secure_boot_off", "warning", "Boot", "Secure Boot is disabled."))
     bitlocker = posture.get("bitlocker")
@@ -284,18 +352,17 @@ def build_windows_findings(
         f.append(_finding("disk_not_encrypted", severity, "Disk", "System drive is not encrypted."))
     if str(posture.get("smartscreen", "")).lower() == "off":
         f.append(_finding("smartscreen_off", "warning", "Downloads", "SmartScreen is disabled."))
+    return f
 
+
+def _port_findings(listening_ports: list[dict[str, Any]]) -> list[dict[str, str]]:
     # Ports reachable from the network (loopback-only services are not exposed)
-    exposed = sorted({row["port"] for row in listening_ports
+    exposed = sorted({row["port"] for row in listening_ports or []
                       if row.get("is_common_exposed_port") and not str(row.get("ip", "")).startswith(LOOPBACK)})
     if exposed:
-        f.append(_finding("ports_exposed", "info", "Ports",
-                          f"Listening on the network: {', '.join(str(p) for p in exposed[:12])}."))
-
-    if not privileges.get("is_admin"):
-        f.append(_finding("partial_scan", "info", "Scope",
-                          "Ran without administrator rights; some checks were skipped."))
-    return f
+        return [_finding("ports_exposed", "info", "Ports",
+                         f"Listening on the network: {', '.join(str(p) for p in exposed[:12])}.")]
+    return []
 
 
 def _summarize_findings(findings: list[dict[str, str]]) -> dict[str, int]:

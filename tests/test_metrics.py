@@ -47,4 +47,8 @@ def test_disk_score_ignores_cached_reads() -> None:
     cached = _disk_score({**base, "read": {"mib_per_second": 9000, "cache_bypassed": False}})
     uncached = _disk_score({**base, "read": {"mib_per_second": 350, "cache_bypassed": True}})
     assert cached["score"] > uncached["score"]  # cached read is dropped, not counted as 100
-    assert cached["score"] == round((50 + 80) / 2, 1)
+    # With the read dropped, only write (weight 0.3) and latency (0.2) remain.
+    from pcbench.reports.metrics import _inverse_log_scale, _log_scale
+
+    expected = (_log_scale(1000, 30, 1500) * 0.3 + _inverse_log_scale(1, 0.5, 30) * 0.2) / 0.5
+    assert cached["score"] == round(expected, 1)

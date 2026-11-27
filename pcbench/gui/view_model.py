@@ -21,6 +21,9 @@ GROUP_BY_ID = {
     "uac_off": "accounts", "uac_silent": "accounts", "guest_on": "accounts", "autologon_on": "accounts",
     "autologon_password": "accounts", "many_admins": "accounts",
     "rdp_on": "remote", "rdp_no_nla": "remote", "smb1_on": "remote", "ports_exposed": "remote",
+    "mac_firewall_off": "protection", "mac_gatekeeper_ok": "protection", "mac_gatekeeper_off": "protection",
+    "mac_filevault_ok": "protection", "mac_filevault_off": "protection", "mac_sip_ok": "protection",
+    "mac_sip_off": "protection", "mac_autoupdate_ok": "updates", "mac_autoupdate_off": "updates",
 }
 GROUP_ORDER = ["protection", "updates", "accounts", "remote", "system"]
 HIDDEN_IDS = {"partial_scan"}  # shown as the admin badge in the header instead
@@ -39,8 +42,8 @@ def build_view(report: dict[str, Any] | None, previous: dict[str, Any] | None, l
         "amber": sum(1 for line in security if line["light"] == "amber"),
         "green": sum(1 for line in security if line["light"] == "green" and not line["resolved"]),
     }
-    level = "critical" if tally["red"] else ("warning" if tally["amber"] else "ok")
     audit = results.get("security_audit") or {}
+    level = _verdict_level(audit, security, tally)
     return {
         "state": "done",
         "finished_at": report.get("finished_at"),
@@ -55,10 +58,26 @@ def build_view(report: dict[str, Any] | None, previous: dict[str, Any] | None, l
     }
 
 
+def _verdict_level(audit: Any, security: list[dict[str, Any]], tally: dict[str, int]) -> str:
+    """Fail closed: a security tool must never say "well protected" when it could not look."""
+    if tally["red"]:
+        return "critical"
+    audit_failed = not isinstance(audit, dict) or audit.get("status") == "failed" or not audit.get("findings")
+    if audit_failed or any(line["light"] == "grey" for line in security):
+        return "unknown"
+    if tally["amber"]:
+        return "warning"
+    if not tally["green"]:  # only notes: nothing was confirmed as fine
+        return "unknown"
+    return "ok"
+
+
 def _security_lines(audit: dict | None, previous: dict | None, language: str) -> list[dict[str, Any]]:
     if not isinstance(audit, dict) or audit.get("status") == "failed":
-        return [{"id": "security_failed", "group": "system", "light": "grey", "title": t(language, "failed"),
-                 "why": "", "fix": [], "detail": "", "note": False, "resolved": False}]
+        error = str((audit or {}).get("error", "")) if isinstance(audit, dict) else ""
+        return [{"id": "security_failed", "group": "system", "light": "grey", "title": t(language, "security_failed"),
+                 "why": t(language, "security_failed_why"), "fix": [t(language, "security_failed_fix")],
+                 "detail": error[:160], "note": False, "resolved": False}]
     lines = []
     current_problems = set()
     for finding in audit.get("findings", []):
@@ -157,7 +176,11 @@ def _performance_lines(report: dict[str, Any], language: str) -> list[dict[str, 
 
     scored("CPU", "cpu", "cpu_benchmark")
     scored("RAM", "ram", "memory_benchmark")
-    scored("DISK", "disk", "disk_benchmark", t(language, "disk_slow_why"))
+    media = ((results.get("disk_benchmark") or {}).get("media") or {}).get("media")
+    disk_why = {"ssd": "disk_slow_ssd_why", "hdd": "disk_slow_hdd_why"}.get(str(media), "disk_slow_why")
+    scored("DISK", "disk", "disk_benchmark", t(language, disk_why))
+    if lines and lines[-1]["id"] == "disk" and media in ("ssd", "hdd"):
+        lines[-1]["detail"] = " · ".join(x for x in (t(language, f"disk_type_{media}"), lines[-1]["detail"]) if x)
     scored("NET", "net", "network_benchmark", t(language, "net_why"))
 
     system = results.get("system_info") or {}
