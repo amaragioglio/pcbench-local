@@ -75,3 +75,18 @@ Add DOCX report generation
 Improve terminal summary output
 Fix Linux ping flag in network benchmark
 ```
+
+## Releasing
+
+Executables are built by `.github/workflows/release.yml`, never on a personal PC.
+
+1. Bump `__version__` in `pcbench/__init__.py` and `version` in `pyproject.toml`; move the
+   `CHANGELOG.md` "Unreleased" notes under the new version. Merge to `main`.
+2. Tag and push: `git tag v0.5.0 && git push origin v0.5.0`.
+3. CI checks the tag matches the code version, builds on Windows, macOS and Linux, smoke-tests each
+   CLI, and creates a **draft** release with the files and `SHA256SUMS.txt`.
+4. Download the Windows build, run it on a real PC, then press **Publish** on the draft.
+
+Windows gets `PCBench-<ver>-windows.exe` (window) and `pcbench-cli-<ver>-windows.exe`; macOS and Linux
+get the CLI as a `.tar.gz` (the window runs from source there). Builds are unsigned until code signing
+(ROADMAP D4) is in place.

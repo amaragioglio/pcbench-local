@@ -76,7 +76,7 @@ Rules: one phase = one branch = one PR. No task changes report scores or JSON ke
 - [x] T0.1 Fix issues #1, #2, #3; macOS audit; CI on 3 OSes (`558f13d`, `f48eb6d`)
 - [x] T0.2 🛑 Andrés tests the branch on his Windows PC (done 2026-11-27: Defender green, NVMe "adecuado")
 - [x] T0.3 🛑 Merged into `main` at Andrés's request (`621009f`, closes #1–#3)
-- [ ] T0.4 Release workflow: on a `v*` tag, CI builds `PCBench-<ver>-windows.exe` (+ macOS/Linux zips) with PyInstaller and attaches SHA-256 checksums to a **draft** release. Andrés publishes it.
+- [x] T0.4 Release workflow: on a `v*` tag, CI builds `PCBench-<ver>-windows.exe` (+ macOS/Linux zips) with PyInstaller and attaches SHA-256 checksums to a **draft** release. Andrés publishes it.
 
 ## Phase 1 — More useful on one PC · `feat/phase-1-single-pc`
 
