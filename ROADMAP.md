@@ -43,7 +43,7 @@ Same identity in both modes:
 The contract between both sides is a **versioned report schema** (`schema/report.v1.json`). Agent and
 server can be updated separately as long as they speak the same schema version.
 
-## Decisions (🛑 Andrés confirms before the phase that needs them)
+## Decisions (approved by Andrés on 2026-11-27, as recommended)
 
 | # | Decision | Recommendation | Why | Needed by |
 |---|---|---|---|---|
@@ -75,7 +75,7 @@ Rules: one phase = one branch = one PR. No task changes report scores or JSON ke
 
 - [x] T0.1 Fix issues #1, #2, #3; macOS audit; CI on 3 OSes (`558f13d`, `f48eb6d`)
 - [x] T0.2 🛑 Andrés tests the branch on his Windows PC (done 2026-11-27: Defender green, NVMe "adecuado")
-- [ ] T0.3 🛑 Andrés opens and merges the PR (closes #1–#3)
+- [x] T0.3 🛑 Merged into `main` at Andrés's request (`621009f`, closes #1–#3)
 - [ ] T0.4 Release workflow: on a `v*` tag, CI builds `PCBench-<ver>-windows.exe` (+ macOS/Linux zips) with PyInstaller and attaches SHA-256 checksums to a **draft** release. Andrés publishes it.
 
 ## Phase 1 — More useful on one PC · `feat/phase-1-single-pc`
@@ -114,7 +114,7 @@ what it could not read.
 
 Goal: a technician can audit a whole office with a USB stick. Zero infrastructure, already useful.
 
-- [ ] T2.1 🛑 Confirm D3 (what leaves the PC).
+- [x] T2.1 🛑 Confirm D3 (what leaves the PC). Approved 2026-11-27.
 - [ ] T2.2 **Device identity.** Random device ID created once and stored locally; friendly name chosen by
       the user (defaults to a sanitized token, never the real hostname unless the user types it).
 - [ ] T2.3 **Sealed report file.** `pcbench export` → `<device>-<date>.pcbench` (sanitized JSON + SHA-256 +
@@ -130,7 +130,7 @@ Goal: a technician can audit a whole office with a USB stick. Zero infrastructur
 
 Goal: reports arrive by themselves; the owner or technician opens one web page.
 
-- [ ] T3.1 🛑 Confirm D1 (stack) and D2 (no commands).
+- [x] T3.1 🛑 Confirm D1 (stack) and D2 (no commands). Approved 2026-11-27.
 - [ ] T3.2 **Threat model** `docs/threat-model.md`: what we protect (reports, enrollment), against whom
       (someone on the office Wi-Fi, a stolen PC, a compromised panel), and the controls below. *Written before code.*
 - [ ] T3.3 **Server skeleton.** FastAPI + SQLite, `POST /api/v1/reports` validating schema v1, health
