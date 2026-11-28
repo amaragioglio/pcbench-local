@@ -2,8 +2,13 @@
 # Builds two executables from one analysis:
 #   PCBench.exe - desktop window for everyone (no console)
 #   pcbench-cli.exe - terminal CLI for technicians (distinct name: Windows paths ignore case)
+# On macOS and Linux only the CLI is built: the window needs a system webview
+# (WebKit/GTK/Qt) that is better installed from source, see README.
 
+import sys
 from pathlib import Path
+
+IS_WINDOWS = sys.platform == "win32"
 
 
 ROOT = Path(SPECPATH).parent
@@ -16,7 +21,7 @@ a = Analysis(
         (str(ROOT / "pcbench" / "security" / "windows_posture.ps1"), "pcbench/security"),
         (str(ROOT / "pcbench" / "gui" / "web"), "pcbench/gui/web"),
     ],
-    hiddenimports=["wmi", "pynvml", "webview", "pcbench.gui.app"],
+    hiddenimports=(["wmi", "webview"] if IS_WINDOWS else []) + ["pynvml", "pcbench.gui.app"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -50,5 +55,6 @@ def build(name, console):
     )
 
 
-app = build("PCBench", console=False)
 cli = build("pcbench-cli", console=True)
+if IS_WINDOWS:
+    app = build("PCBench", console=False)

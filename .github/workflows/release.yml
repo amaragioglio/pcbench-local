@@ -1,37 +1,119 @@
 name: release
 
+# Builds the executables on Windows, macOS and Linux.
+# - On a pushed tag like v0.5.0: builds, checks the tag matches the code
+#   version, and creates a DRAFT GitHub release with the files and SHA-256
+#   checksums. A person reviews and publishes it; nothing goes public by itself.
+# - When the build files change on any branch: builds only (no release),
+#   so a broken build is caught before tagging.
+
 on:
   push:
-    tags:
-      - "v*"
+    branches: ["**"]
+    tags: ["v*"]
+    paths:  # ignored for tag pushes
+      - build/pyinstaller.spec
+      - .github/workflows/release.yml
+      - requirements*.txt
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  windows-exe:
-    runs-on: windows-latest
-    permissions:
-      contents: write
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows
+          - os: macos-latest
+            label: macos
+          - os: ubuntu-latest
+            label: linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Read version
+        id: version
+        run: echo "value=$(python -c 'import pcbench; print(pcbench.__version__)')" >> "$GITHUB_OUTPUT"
+
+      - name: Tag must match the code version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${{ steps.version.outputs.value }}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match pcbench.__version__ ${{ steps.version.outputs.value }}"
+            exit 1
+          fi
+
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
-          python -m pip install -r requirements-windows.txt
-      - name: Build executable
-        run: python -m PyInstaller build/pyinstaller.spec --clean --noconfirm
-      - name: Rename asset
-        shell: pwsh
+          if [ "${{ matrix.label }}" = "windows" ]; then
+            python -m pip install -r requirements-windows.txt
+          else
+            python -m pip install -r requirements.txt
+          fi
+          python -m pip install pyinstaller==6.20.0
+
+      - name: Build
+        run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath work build/pyinstaller.spec
+
+      - name: Smoke test the built CLI
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
-          New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item dist\PCBench.exe release\PCBench-$version-windows.exe
-          Copy-Item dist\pcbench-cli.exe release\pcbench-cli-$version-windows.exe
-      - name: Upload release asset
-        uses: softprops/action-gh-release@v2
+          ext=""; [ "${{ matrix.label }}" = "windows" ] && ext=".exe"
+          ./dist/pcbench-cli$ext --version
+          ./dist/pcbench-cli$ext run --no-save --quick --skip-security --skip-gpu --skip-network
+
+      - name: Package
+        run: |
+          v="${{ steps.version.outputs.value }}"
+          mkdir out
+          if [ "${{ matrix.label }}" = "windows" ]; then
+            cp dist/PCBench.exe "out/PCBench-$v-windows.exe"
+            cp dist/pcbench-cli.exe "out/pcbench-cli-$v-windows.exe"
+          else
+            tar -czf "out/pcbench-cli-$v-${{ matrix.label }}.tar.gz" -C dist pcbench-cli
+          fi
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
-            release/PCBench-*-windows.exe
-            release/pcbench-cli-*-windows.exe
+          name: pcbench-${{ matrix.label }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # only this job may create the draft release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd out
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "PCBench Local $GITHUB_REF_NAME" \
+            --generate-notes
